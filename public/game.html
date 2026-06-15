@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <title data-i18n="game_title">Matematik Oyunu</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="/socket.io/socket.io.js"></script>
+
+  <!-- Tema fontu -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Noto+Sans+Devanagari:wght@400;700&display=swap" rel="stylesheet">
+
+  <style>
+  /* Rol tabanlı görünürlük: tema tarafından ezilmesin */
+  .hide, .hidden, [data-hidden="true"] {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+
+  /* ===== Victorian / Parşömen tema (yalnızca görsel) ===== */
+  :root{
+    --parchment:#f6efe1; --paper:#fffdf6; --ink:#2b1d0e; --muted:#6b5641;
+    --gold:#b38a3e; --border:#d8c7a3; --shadow:0 14px 40px rgba(0,0,0,.18);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 700px at 50% 0%, #f8f1e6 0%, #efe3cd 60%, #e6d5b5 100%),
+      repeating-linear-gradient(10deg, #0000 0 24px, #00000006 24px 25px);
+    color:var(--ink);
+    font-family:"Libre Baskerville", "Noto Sans Devanagari", Georgia, serif;
+  }
+
+  /* Dil seçici */
+  .lang-switcher{
+    position:absolute; top:16px; right:20px;
+    display:flex; gap:4px; z-index:10;
+  }
+  .lang-btn{
+    padding:4px 10px; font-size:12px; font-weight:700;
+    border:1px solid var(--gold); border-radius:6px;
+    background:#fffdf9; color:var(--muted); cursor:pointer;
+    font-family: inherit;
+  }
+  .lang-btn:hover{ background:#fff7e9; }
+  .lang-btn.active{
+    background:linear-gradient(#e9d6a6,#d6b86a); color:#3a2a0d;
+  }
+
+  /* Dış çerçeve */
+  .frame{
+    max-width:1200px; margin:28px auto; padding:20px; background:var(--parchment);
+    border:1px solid var(--gold); border-radius:10px; box-shadow:var(--shadow); position:relative;
+  }
+  .frame::before{
+    content:""; position:absolute; inset:10px; border:3px double var(--gold); border-radius:8px; pointer-events:none;
+  }
+
+  /* İç kutu */
+  .game-container{
+    background:var(--paper); border:1px solid var(--border);
+    border-radius:12px; padding:16px; box-shadow:inset 0 0 0 1px #ffffff80;
+    display:grid; grid-template-columns: 1.4fr .6fr; gap:16px;
+  }
+
+  /* Canvas kutusu */
+  .canvas-area{
+    background:#fffdf9 !important; border:1px solid var(--border) !important; border-radius:12px !important;
+    padding:10px;
+  }
+  #canvas{
+    width:100%; height:auto; max-width:100%;
+    background:#fffaf0 !important; border:1px solid #d8c7a3 !important; border-radius:10px;
+  }
+
+  /* Sağ panel */
+  .sidebar{ background:transparent !important; border:none !important; padding:0 !important; }
+  .section{
+    background:var(--paper); border:1px solid var(--border);
+    border-radius:12px; padding:14px; margin-bottom:12px;
+    box-shadow: inset 0 0 0 1px #ffffff80;
+  }
+
+  /* Başlıklar */
+  h3,h4{ color:var(--ink); margin:0 0 10px; }
+  label{ color:var(--muted); }
+
+  /* Inputlar */
+  input[type="text"], input[type="number"], input[type="color"]{
+    background:#fffdf9; color:var(--ink);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+  }
+  input:focus{ border-color:var(--gold); box-shadow:0 0 0 3px #b38a3e21; outline:none; }
+
+  /* Butonlar */
+  button{
+    border:1px solid #8a6a2a; border-radius:10px; cursor:pointer;
+    background:linear-gradient(#e9d6a6,#d6b86a); color:#3a2a0d; font-weight:700;
+    padding:8px 14px;
+  }
+  button:hover{ filter:brightness(1.04); }
+  button.secondary{ background:#efe3cd; }
+
+  /* Esnek satır düzeni */
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .field{display:flex;align-items:center;gap:6px}
+  .field label{font-size:13px;color:var(--muted)}
+  .field input[type="text"], .field input[type="number"]{min-width:110px}
+
+  /* Süre barı */
+  .barWrap{ height:10px; background:#f1e6cb; border:1px solid var(--border); border-radius:6px; margin-top:6px; }
+  #timebar{ height:100%; background:#b38a3e; width:100%; border-radius:6px; transition:width .25s linear; }
+
+  /* Oyuncu listesi */
+  .player{ background:#fff6e0; border:1px dashed #e4cf9f; color:var(--ink); padding:6px 8px; border-radius:8px; }
+  .player + .player{ margin-top:6px; }
+  .player.painter{ background:#fff0c2; color:#3a2a0d; font-weight:700; }
+
+  /* Skorlar iki sütun */
+  #scoresList{display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+  #scoresList .name{opacity:.9}
+  #scoresList .pts{text-align:right;min-width:2ch}
+
+  /* Painter kelime kutusu */
+  #wordToShow{ background:#fff7e0; border:1px dashed #d4b06d; color:#3a2c18; padding:8px 10px; border-radius:8px; display:inline-block; margin-top:8px; }
+
+  /* ===== Responsive ===== */
+  @media (max-width: 900px){
+    .frame{ margin:12px auto; padding:14px; }
+    .frame::before{ inset:6px; }
+    .game-container{ grid-template-columns:1fr; padding:12px; gap:12px; }
+    .lang-switcher{ top:10px; right:12px; }
+  }
+  @media (max-width: 600px){
+    .frame{ margin:8px; padding:10px; border-radius:8px; }
+    .frame::before{ inset:4px; border-width:2px; border-radius:6px; }
+    .game-container{ padding:10px; gap:10px; border-radius:10px; }
+    .section{ padding:10px; margin-bottom:10px; border-radius:10px; }
+    h3,h4{ margin:0 0 8px; font-size:15px; }
+    .canvas-area{ padding:6px; }
+    .field input[type="text"], .field input[type="number"]{ min-width:72px; }
+    input[type="text"], input[type="number"]{ padding:8px 10px; font-size:14px; }
+    button{ padding:7px 12px; font-size:14px; }
+    .row{ gap:6px; }
+    #viewerControls input{ width:100%; margin-bottom:8px; }
+    #viewerControls button{ width:100%; }
+    .lang-switcher{ top:6px; right:8px; gap:2px; }
+    .lang-btn{ padding:3px 7px; font-size:11px; }
+  }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <div id="langHost"></div>
+    <div class="game-container">
+      <div class="canvas-area">
+        <canvas id="canvas" width="800" height="600"></canvas>
+      </div>
+
+      <div class="sidebar">
+        <div class="game-info section">
+          <h3 data-i18n="game_status_heading">Oyun Durumu</h3>
+          <p id="gameStatus" data-i18n="game_status_starting">Oyun başlatılıyor...</p>
+          <p id="currentPainter"></p>
+          <p><strong data-i18n="game_room_label">Oda:</strong> <span id="roomLabel"></span></p>
+          <p><strong data-i18n="game_time_label">Süre:</strong> <span id="countdown">--:--</span></p>
+          <div class="barWrap"><div id="timebar" class="bar"></div></div>
+          <p id="wordHint" class="hidden"></p>
+        </div>
+
+        <div class="player-list section">
+          <h4 data-i18n="game_players_heading">Oyuncular</h4>
+          <div id="playersList"></div>
+        </div>
+
+        <div class="controls">
+          <div id="painterControls" class="hidden section">
+            <h4 data-i18n="game_drawing_controls">Çizim Kontrolü</h4>
+
+            <div class="row">
+              <div class="field">
+                <label for="expr">y =</label>
+                <input id="expr" placeholder="sin(x) veya x*x+3" />
+              </div>
+
+              <div class="field">
+                <label for="xmin">x min:</label>
+                <input id="xmin" type="number" value="-10" />
+              </div>
+
+              <div class="field">
+                <label for="xmax">x max:</label>
+                <input id="xmax" type="number" value="10" />
+              </div>
+
+              <div class="field">
+                <label for="dx">dx:</label>
+                <input id="dx" type="number" value="0" />
+              </div>
+
+              <div class="field">
+                <label for="dy">dy:</label>
+                <input id="dy" type="number" value="0" />
+              </div>
+
+              <div class="field">
+                <label for="theta">θ (°):</label>
+                <input id="theta" type="number" value="0" />
+              </div>
+
+              <div class="field">
+                <label for="graphColor" data-i18n="game_color_label">Renk:</label>
+                <input type="color" id="graphColor" value="#b00" style="width:44px;height:32px;padding:0" />
+              </div>
+
+              <button id="sendGraph" data-i18n="game_send_btn">Gönder</button>
+              <button id="clearCanvas" class="secondary" data-i18n="game_clear_btn">Temizle</button>
+            </div>
+
+            <div id="wordToShow"></div>
+          </div>
+
+          <div id="viewerControls" class="hidden section">
+            <h4 data-i18n="game_guess_heading">Tahmin Et</h4>
+            <input id="guessInput" placeholder="Kelime tahmini" data-i18n-ph="game_guess_ph" />
+            <button id="guessBtn" data-i18n="game_guess_btn">Tahmin Et</button>
+          </div>
+        </div>
+
+        <div class="scores section">
+          <h4 data-i18n="game_scores_heading">Skorlar</h4>
+          <div id="scoresList"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { GraphEngine } from './engine.js';
+    import * as math from 'https://cdn.jsdelivr.net/npm/mathjs@11.11.0/+esm';
+    import { t, LANG, applyI18n, createLangSwitcher, wordToString } from './i18n.js';
+
+    applyI18n();
+    document.getElementById('langHost').appendChild(createLangSwitcher());
+
+    // URL parametreleri
+    const params = new URLSearchParams(location.search);
+    const room = params.get('room');
+    const name = params.get('name');
+    document.getElementById('roomLabel').textContent = room || '';
+
+    if (!room || !name) {
+      alert(t('game_alert_missing'));
+      window.location.href = '/index.html?lang=' + LANG;
+      throw new Error('missing room/name');
+    }
+
+    const socket = io();
+    const canvas = document.getElementById('canvas');
+    const engine = new GraphEngine(canvas);
+    let graphs = [];
+    let currentRole = 'viewer';
+    let players = [];
+    let scores = {};
+    let timerInterval;
+
+    // Süre senkronizasyonu için değişkenler
+    let roundStartTime = null;
+    let roundDuration = 180; // saniye cinsinden varsayılan
+
+    // Odaya giriş — hem ilk bağlantıda hem reconnect'te otomatik çalışsın
+    socket.on('connect', () => {
+      socket.emit('join', { room, user: { name, role: 'viewer' } });
+    });
+
+    // --- Yardımcılar ---
+    function renderScores(sc = scores) {
+      const scoresList = document.getElementById('scoresList');
+      scoresList.innerHTML = '';
+      Object.entries(sc).forEach(([playerName, score]) => {
+        const row = document.createElement('div');
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'name';
+        nameSpan.textContent = playerName;
+        const ptsSpan = document.createElement('span');
+        ptsSpan.className = 'pts';
+        ptsSpan.textContent = score;
+        row.appendChild(nameSpan);
+        row.appendChild(ptsSpan);
+        scoresList.appendChild(row);
+      });
+    }
+
+    function renderPlayers(list) {
+      const playersList = document.getElementById('playersList');
+      playersList.innerHTML = '';
+      list.forEach(u => {
+        const div = document.createElement('div');
+        div.className = `player ${u.role}`;
+        div.textContent = u.name + (u.role === 'painter' ? ' (' + t('game_role_drawing') + ')' : '');
+        playersList.appendChild(div);
+      });
+    }
+
+    // Tek (merkezi) rol-görünürlük fonksiyonu
+    function applyRoleUI(role) {
+      const isPainter = role === 'painter';
+      document.getElementById('painterControls').classList.toggle('hidden', !isPainter);
+      document.getElementById('viewerControls').classList.toggle('hidden',  isPainter);
+    }
+
+    // Süre güncelleme fonksiyonu
+    function updateCountdown() {
+      if (!roundStartTime) {
+        // Round aktif değilse varsayılan göster
+        document.getElementById('countdown').textContent = '--:--';
+        document.getElementById('timebar').style.width = '0%';
+        return;
+      }
+
+      // Sunucu zamanına göre kalan süreyi hesapla (saat kayması için clamp)
+      const totalMs = roundDuration * 1000;
+      const elapsed = Date.now() - roundStartTime;
+      const remainingMs = Math.min(totalMs, Math.max(0, totalMs - elapsed));
+      const remainingSec = Math.floor(remainingMs / 1000);
+      
+      const min = Math.floor(remainingSec / 60).toString().padStart(2, '0');
+      const sec = (remainingSec % 60).toString().padStart(2, '0');
+      document.getElementById('countdown').textContent = `${min}:${sec}`;
+
+      const bar = document.getElementById('timebar');
+      if (bar) {
+        const percentage = Math.max(0, remainingSec / roundDuration);
+        bar.style.width = (percentage * 100) + '%';
+      }
+      
+      // Süre bittiyse timer'ı durdur
+      if (remainingMs <= 0) {
+        clearInterval(timerInterval);
+      }
+    }
+
+    // Canlı önizleme
+    function drawPreview() {
+      if (currentRole !== 'painter') return;
+      const expr = document.getElementById('expr').value.trim();
+      if (!expr) { engine.render(graphs); return; }
+
+      const xmin = parseFloat(document.getElementById('xmin').value) || -10;
+      const xmax = parseFloat(document.getElementById('xmax').value) || 10;
+      const dx = parseFloat(document.getElementById('dx').value) || 0;
+      const dy = parseFloat(document.getElementById('dy').value) || 0;
+      const theta = (parseFloat(document.getElementById('theta').value) || 0) * Math.PI / 180;
+      const color = document.getElementById('graphColor').value || '#b00';
+      const previewColor = hexToRgba(color, 0.3);  // %30 opak
+
+      const type = GraphEngine.detectGraphType(expr);
+      let compiled;
+      try {
+        compiled = math.compile(expr.replace(/^y=/, ''));
+      } catch { return; }
+
+      const previewGraph = {
+        type, expr, xmin, xmax, dx, dy, theta,
+        color: previewColor, compiled, path: undefined
+      };
+
+      engine.render([...graphs, previewGraph]);
+
+      function hexToRgba(hex, alpha = 1.0) {
+        hex = hex.replace('#', '');
+        if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
+        const r = parseInt(hex.substring(0,2), 16);
+        const g = parseInt(hex.substring(2,4), 16);
+        const b = parseInt(hex.substring(4,6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+    }
+
+    ['expr', 'xmin', 'xmax', 'dx', 'dy', 'theta', 'graphColor'].forEach(id => {
+      const el = document.getElementById(id);
+      el && el.addEventListener('input', drawPreview);
+    });
+
+    // Gönder
+    document.getElementById('sendGraph').onclick = () => {
+      if (currentRole !== 'painter') return;
+
+      const expr = document.getElementById('expr').value.trim();
+      if (!expr) return;
+
+      const xmin = parseFloat(document.getElementById('xmin').value) || -10;
+      const xmax = parseFloat(document.getElementById('xmax').value) || 10;
+      const dx   = parseFloat(document.getElementById('dx').value)   || 0;
+      const dy   = parseFloat(document.getElementById('dy').value)   || 0;
+      const theta = (parseFloat(document.getElementById('theta').value) || 0) * Math.PI / 180;
+      const color = document.getElementById('graphColor').value || '#b00';
+
+      const type = GraphEngine.detectGraphType(expr);
+      let compiled;
+      try {
+        compiled = math.compile(expr.replace(/^y=/, ''));
+      } catch {
+        alert(t('game_invalid_expr'));
+        return;
+      }
+
+      const newGraph = { type, expr, xmin, xmax, dx, dy, theta, color, compiled };
+      graphs.push(newGraph);
+      engine.render(graphs);
+      socket.emit('addGraph', { room, graph: newGraph });
+    };
+
+    // Temizle
+    document.getElementById('clearCanvas').onclick = () => {
+      if (currentRole !== 'painter') return;
+      graphs = [];
+      engine.render(graphs);
+      socket.emit('clearCanvas', { room });
+    };
+
+    // Tahmin
+    document.getElementById('guessBtn').onclick = () => {
+      const guess = document.getElementById('guessInput').value.trim();
+      if (!guess) return;
+      socket.emit('guess', { room, guess });
+      document.getElementById('guessInput').value = '';
+    };
+    document.getElementById('guessInput').addEventListener('keypress', e => {
+      if (e.key === 'Enter') document.getElementById('guessBtn').click();
+    });
+
+    // --- Sunucu eventleri ---
+    socket.on('graphs', g => {
+      graphs = g.map(o => ({
+        ...o,
+        compiled: math.compile(o.expr.replace(/^y=/, '')),
+        path: undefined
+      }));
+      engine.render(graphs);
+    });
+
+    socket.on('clearCanvas', () => {
+      graphs = [];
+      engine.render(graphs);
+    });
+
+    socket.on('users', users => {
+      players = users;
+      renderPlayers(users);
+      const me = users.find(p => p.id === socket.id);
+      if (me) {
+        currentRole = me.role;
+        applyRoleUI(currentRole);
+      }
+      renderScores(); // isim değişimi vb. için yeniden çiz
+    });
+
+    socket.on('game:state', payload => {
+      if (payload?.players) {
+        players = payload.players;
+        renderPlayers(players);
+        const me = players.find(p => p.id === socket.id);
+        if (me) {
+          currentRole = me.role;
+          applyRoleUI(currentRole);
+        }
+      }
+      if (payload?.scores) {
+        scores = payload.scores;
+        renderScores(scores);
+      }
+    });
+
+    socket.on('round:end', ({ word, scores: sc } = {}) => {
+      if (sc) { scores = sc; renderScores(scores); }
+      if (word) {
+        document.getElementById('gameStatus').textContent = t('game_status_round_end', wordToString(word));
+      }
+
+      // Round bittiğinde süre bilgilerini temizle
+      clearInterval(timerInterval);
+      roundStartTime = null;
+      document.getElementById('countdown').textContent = '--:--';
+      document.getElementById('timebar').style.width = '0%';
+    });
+
+    socket.on('newGame', data => {
+      const me = data.roles.find(p => p.id === socket.id);
+      if (me) {
+        currentRole = me.role;
+        applyRoleUI(currentRole);
+      }
+      const painter = data.roles.find(p => p.role === 'painter');
+      document.getElementById('currentPainter').textContent = painter ? t('game_painter_label', painter.name) : '';
+      document.getElementById('gameStatus').textContent = t('game_status_playing');
+
+      graphs = [];
+      engine.render(graphs);
+
+      // Sunucu zaman bilgilerini al
+      if (data.roundStartTime && data.roundDuration) {
+        roundStartTime = data.roundStartTime;
+        roundDuration = data.roundDuration;
+      } else {
+        // Geriye uyumluluk için varsayılanlar
+        roundStartTime = Date.now();
+        roundDuration = 180;
+      }
+
+      // Timer'ı başlat - client kendi hesaplasını yapar
+      clearInterval(timerInterval);
+      updateCountdown(); // hemen güncelle
+      
+      timerInterval = setInterval(() => {
+        updateCountdown();
+      }, 1000);
+    });
+
+    socket.on('wordForPainter', word => {
+      const shown = wordToString(word);
+      const strong = document.createElement('strong');
+      strong.textContent = t('game_word_to_draw', shown);
+      const host = document.getElementById('wordToShow');
+      host.innerHTML = '';
+      host.appendChild(strong);
+    });
+
+    socket.on('gameOver', finalScores => {
+      scores = finalScores;
+      renderScores(scores);
+      document.getElementById('gameStatus').textContent = t('game_status_over');
+      alert(t('game_over_alert'));
+
+      // Canvas'ı ve timer'ı temizle
+      graphs = [];
+      engine.render(graphs);
+      clearInterval(timerInterval);
+      roundStartTime = null;
+      updateCountdown();
+    });
+
+    socket.on('errorMsg', payload => {
+      const code = typeof payload === 'string' ? payload : payload?.code;
+      alert(t('error_' + code));
+      if (code === 'name_taken' || code === 'invalid_join' || code === 'room_full' || code === 'server_busy') {
+        window.location.href = '/index.html?lang=' + LANG;
+      }
+    });
+
+    socket.on('guessResult', res => {
+      if (res.correct) {
+        alert(t('game_correct_alert', wordToString(res.word)));
+        scores = res.scores;
+        renderScores(scores);
+      } else {
+        alert(t('game_wrong_alert'));
+      }
+    });
+  </script>
+</body>
+</html>

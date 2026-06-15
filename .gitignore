@@ -1,0 +1,16 @@
+# Bağımlılıklar — package-lock.json ile yeniden kurulur, repoya girmez
+node_modules/
+
+# Loglar
+*.log
+npm-debug.log*
+
+# Ortam değişkenleri
+.env
+.env.local
+
+# İşletim sistemi / editör
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
